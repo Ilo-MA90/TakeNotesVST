@@ -44,6 +44,8 @@ public:
 
     // phrases heard in the audio passing through (for NICE!)
     PhraseFinder phrases;
+    std::atomic<bool> sidechainOn { false };
+    int sideLiveSamples = 0;   // audio thread only   // a sidechain input is connected (and is what LIVE REACTS listens to)
 
     // the sheet. Only touched on the message thread, under this lock (the host may save from elsewhere).
     TN::Model model;

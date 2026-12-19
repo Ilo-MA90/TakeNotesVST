@@ -35,6 +35,7 @@ struct BoardMagnet { juce::String text; int kind; juce::Rectangle<float> r; bool
 struct View
 {
     bool playing = false, recording = false, overview = false, hasHost = false;
+    bool everRun = false, resting = false, sidechain = false;   // has Logic ever run us; has it stopped calling for a while
     double pos = 0.0, bpm = 120.0;          // playhead, in bars
     int num = 4, den = 4;
     double firstBar = 0.0;                  // left edge of the bars

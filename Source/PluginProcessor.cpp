@@ -3,7 +3,8 @@
 
 TakeNotesProcessor::TakeNotesProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+                                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                                       .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false))   // on the master: the vocal comes in here
 {
     startTimerHz (10);
 }
@@ -17,7 +18,13 @@ TakeNotesProcessor::~TakeNotesProcessor()
 bool TakeNotesProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-    return (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo()) && out == layouts.getMainInputChannelSet();
+    if (! ((out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo()) && out == layouts.getMainInputChannelSet())) return false;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet (true, 1);
+        if (! (sc.isDisabled() || sc == juce::AudioChannelSet::mono() || sc == juce::AudioChannelSet::stereo())) return false;
+    }
+    return true;
 }
 
 void TakeNotesProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -27,7 +34,23 @@ void TakeNotesProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (auto pos = ph->getPosition())
         {
             if (auto q = pos->getPpqPosition())
-                phrases.process (buffer.getArrayOfReadPointers(), buffer.getNumChannels(), buffer.getNumSamples(), sampleRate, *q, pos->getBpm().orFallback (120.0), pos->getIsPlaying());
+            {
+                // listen to the sidechain when one's connected (the plugin on the master, the vocal sent in), else to the track itself
+                // Logic can leave a sidechain enabled but silent (no source picked), so only use it while something's coming in
+                bool useSide = false;
+                if (getBusCount (true) > 1 && getBus (true, 1)->isEnabled() && getBus (true, 1)->getNumberOfChannels() > 0)
+                {
+                    const auto sc = getBusBuffer (buffer, true, 1);
+                    float peak = 0.0f;
+                    for (int c = 0; c < sc.getNumChannels(); ++c) peak = juce::jmax (peak, sc.getMagnitude (c, 0, sc.getNumSamples()));
+                    if (peak > 0.0003f) sideLiveSamples = (int) (sampleRate * 4.0);        // heard in the last 4 seconds
+                    else sideLiveSamples = juce::jmax (0, sideLiveSamples - sc.getNumSamples());
+                    useSide = sideLiveSamples > 0;
+                }
+                sidechainOn.store (useSide, std::memory_order_relaxed);
+                const auto ear = getBusBuffer (buffer, true, useSide ? 1 : 0);   // a view onto the same samples, nothing copied
+                phrases.process (ear.getArrayOfReadPointers(), ear.getNumChannels(), ear.getNumSamples(), sampleRate, *q, pos->getBpm().orFallback (120.0), pos->getIsPlaying());
+            }
             position.playing.store (pos->getIsPlaying(), std::memory_order_relaxed);
             position.recording.store (pos->getIsRecording(), std::memory_order_relaxed);
             if (auto q = pos->getPpqPosition()) position.ppq.store (*q, std::memory_order_relaxed);

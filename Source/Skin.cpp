@@ -420,12 +420,16 @@ void drawReadout (juce::Graphics& g, const TN::Model& m, const View& v, juce::Re
     auto t = r.reduced (12.0f, 6.0f);
     g.setColour (phosphor);
     g.setFont (heavyFont (17.0f).withExtraKerningFactor (0.04f));
-    const juce::String big = v.hasHost ? "BAR " + juce::String (juce::jmax (1, bar + 1)) + "  BEAT " + juce::String (beat) : juce::String ("WAITING FOR LOGIC");
+    const juce::String big = v.hasHost ? "BAR " + juce::String (juce::jmax (1, bar + 1)) + "  BEAT " + juce::String (beat)
+                           : juce::String (v.everRun ? "NO POSITION FROM LOGIC" : "SELECT OR ARM THIS TRACK");
     g.drawText (big, t.removeFromTop (20.0f), juce::Justification::centredLeft, false);
     g.setColour (phosphor.withAlpha (0.7f));
     g.setFont (heavyFont (9.0f).withExtraKerningFactor (0.12f));
     juce::String small = juce::String (v.num) + "/" + juce::String (v.den) + "    " + juce::String (v.bpm, 1) + " BPM    ";
     small << (v.recording ? "RECORDING" : v.playing ? "PLAYING" : "STOPPED");
+    if (v.sidechain) small << "    HEARING THE SIDECHAIN";
+    if (! v.everRun)       small = "LOGIC SKIPS EMPTY, UNSELECTED TRACKS";
+    else if (v.resting)    small = "LOGIC'S RESTING THIS TRACK: SELECT IT TO FOLLOW";
     g.drawText (small, t.removeFromTop (14.0f), juce::Justification::centredLeft, false);
     if (v.recording)
     {

@@ -147,7 +147,13 @@ void TakeNotesEditor::timerCallback()
     auto& pos = proc.position;
     if (proc.modelVersion.load() != seenVersion) { seenVersion = proc.modelVersion.load(); undoStack.clear(); relayout(); }
     const bool wasPlaying = view.playing;
+    const bool wasHost = view.hasHost, wasRun = view.everRun, wasResting = view.resting;
     view.hasHost = pos.valid.load();
+    // Logic only runs plugins on a "live" track (selected, armed, monitoring) or one with audio on it
+    view.everRun = pos.stamp.load() != 0;
+    const bool wasSide = view.sidechain;
+    view.sidechain = proc.sidechainOn.load();
+    view.resting = view.everRun && juce::Time::getMillisecondCounter() - pos.stamp.load() > 1500;
     view.playing = pos.playing.load();
     view.recording = pos.recording.load();
     view.bpm = pos.bpm.load();
@@ -189,7 +195,7 @@ void TakeNotesEditor::timerCallback()
         view.phraseNow = pf.inPhrase.load() && view.playing ? model.meter.posAtPpq (pf.start.load()) : -1.0;
     }
     if (view.flash > 0.0f) { view.flash = juce::jmax (0.0f, view.flash - 0.08f); if (view.flash == 0.0f) { view.flashLabel = -1; relayout(); } }
-    if (moved || view.flash > 0.0f || view.playing != wasPlaying) repaint();
+    if (moved || view.flash > 0.0f || view.playing != wasPlaying || view.hasHost != wasHost || view.everRun != wasRun || view.resting != wasResting || view.sidechain != wasSide) repaint();
 }
 
 //==============================================================================
@@ -267,11 +273,11 @@ void TakeNotesEditor::react (int label, int flashId)
     if (! (view.playing && view.hasHost)) { markWith (label); view.flashLabel = flashId; return; }   // stopped: works on the selection
     if (model.current < 0) { pinnedInfo = "Press NEW TAKE first."; view.hover = pinnedInfo; repaint(); return; }
     double a = -1.0, b = -1.0;
-    if (view.phraseNow >= 0.0) { a = view.phraseNow; b = view.pos; }
+    if (view.phraseNow >= 0.0 && view.pos - view.phraseNow <= 8.0) { a = view.phraseNow; b = view.pos; }   // longer: it's hearing a whole mix, not a phrase
     else if (! view.phrases.empty())
     {
         const auto last = view.phrases.back();
-        if (last.second <= view.pos + 0.01 && view.pos - last.second < 2.0) { a = last.first; b = last.second; }   // just finished
+        if (last.second <= view.pos + 0.01 && view.pos - last.second < 2.0 && last.second - last.first <= 8.0) { a = last.first; b = last.second; }   // just finished
     }
     if (a < 0.0) { markWith (label); view.flashLabel = flashId; return; }   // nothing heard: from the last press, like the mark keys
     const int beats = model.meter.beatsInBar ((int) std::floor (a));
